@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PC Speaker Melody Player — A4=440Hz</title>
+    <style>
+      body {
+        font-family:
+          Inter,
+          system-ui,
+          Segoe UI,
+          Arial;
+        margin: 18px;
+        background: #f7f7fb;
+        color: #111;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 6px 18px rgba(20, 20, 40, 0.06);
+        padding: 18px;
+        max-width: 900px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 6px 0;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0;
+      }
+      button {
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 0;
+        cursor: pointer;
+      }
+      input[type="range"] {
+        width: 220px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th,
+      td {
+        padding: 6px;
+        border-bottom: 1px solid #eee;
+        text-align: left;
+        font-size: 13px;
+      }
+      .note-btn {
+        background: #2563eb;
+        color: #fff;
+      }
+      .stop-btn {
+        background: #ef4444;
+        color: #fff;
+      }
+      .muted {
+        opacity: 0.6;
+      }
+      .small {
+        font-size: 13px;
+        color: #555;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>PC Speaker — Melody Player (A4 = 440 Hz)</h1>
+      <p class="small">
+        Симулирует частоты, которые генерировал бы таймер 8253 при корректных
+        делителях для A4 = 440 Hz. Можно изменить темп и длину ноты.
+      </p>
+
+      <div class="controls">
+        <button id="play" class="note-btn">▶️ Play</button>
+        <button id="stop" class="stop-btn">■ Stop</button>
+        <label class="small" style="align-self: center"
+          >Tempo (BPM): <span id="bpmLabel">120</span></label
+        >
+        <input id="bpm" type="range" min="40" max="240" value="120" />
+        <label class="small" style="align-self: center"
+          >Note length (% of beat): <span id="lenLabel">90</span>%</label
+        >
+        <input id="len" type="range" min="10" max="100" value="90" />
+        <label class="small" style="align-self: center">Wave</label>
+        <select id="wave">
+          <option value="square">square (PC-like)</option>
+          <option value="sine">sine</option>
+          <option value="triangle">triangle</option>
+          <option value="sawtooth">sawtooth</option>
+        </select>
+      </div>
+
+      <div>
+        <strong>Мелодия (по твоему коду)</strong>
+        <table id="melTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Нота</th>
+              <th>Октава</th>
+              <th>Частота (Hz)</th>
+              <th>Действие</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <p class="small">
+        Подсказка: A = индекс 0, D = 5, F = 8 (полутоны от A). Октава 1 —
+        базовая (A4 = 440 Hz), октава 2 — вдвое выше.
+      </p>
+    </div>
+
+    <script>
+      // --- данные из твоего кода ---
+      // индексы полутона относительно A (0 = A, 5 = D, 8 = F)
+      const NOTE_A = 0,
+        NOTE_D = 5,
+        NOTE_F = 8;
+
+      // melody from your code (as note indices relative to A)
+      const melody_notes = [
+        NOTE_D,
+        NOTE_F,
+        NOTE_A,
+        NOTE_D,
+        NOTE_F,
+        NOTE_A,
+        NOTE_D,
+        NOTE_F,
+        NOTE_A,
+        NOTE_D,
+        NOTE_F,
+        NOTE_A,
+      ];
+
+      // octaves from your code (1 or 2)
+      const melody_octave = [1, 1, 1, 2, 1, 1, 2, 2, 1, 2, 2, 2];
+
+      // audio context
+      let actx = null;
+      let scheduled = [];
+
+      function semitoneToFreq(index) {
+        // index = number of semitones above A4
+        return 440 * Math.pow(2, index / 12);
+      }
+
+      function noteLabel(idx) {
+        // map index to note name (starting from A)
+        const names = [
+          "A",
+          "A#",
+          "B",
+          "C",
+          "C#",
+          "D",
+          "D#",
+          "E",
+          "F",
+          "F#",
+          "G",
+          "G#",
+        ];
+        return names[idx % 12];
+      }
+
+      function buildTable() {
+        const tbody = document.querySelector("#melTable tbody");
+        tbody.innerHTML = "";
+        for (let i = 0; i < melody_notes.length; i++) {
+          const idx = melody_notes[i];
+          const oct = melody_octave[i];
+          let freq = semitoneToFreq(idx);
+          if (oct === 2) freq *= 2;
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td>${i + 1}</td><td>${noteLabel(idx)}</td><td>${oct}</td><td>${freq.toFixed(2)}</td><td><button data-i='${i}'>Play note</button></td>`;
+          tbody.appendChild(tr);
+        }
+
+        // per-note play handlers
+        tbody.querySelectorAll("button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const i = +btn.dataset.i;
+            playSingle(i);
+          });
+        });
+      }
+
+      function ensureAudio() {
+        if (!actx)
+          actx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+
+      function playTone(freq, startTime, duration, wave = "square") {
+        ensureAudio();
+        const o = actx.createOscillator();
+        const g = actx.createGain();
+        o.type = wave;
+        o.frequency.setValueAtTime(freq, startTime);
+        // emulate PC speaker harshness by quick attack
+        g.gain.setValueAtTime(0.0001, startTime);
+        g.gain.exponentialRampToValueAtTime(0.3, startTime + 0.005);
+        g.gain.setValueAtTime(0.3, startTime + duration * 0.9);
+        g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+        o.connect(g).connect(actx.destination);
+        o.start(startTime);
+        o.stop(startTime + duration + 0.02);
+        scheduled.push(o);
+      }
+
+      function playSequence() {
+        ensureAudio();
+        stopSequence();
+        const bpm = +document.getElementById("bpm").value;
+        const beat = 60 / bpm; // seconds per beat
+        const lenPct = +document.getElementById("len").value / 100;
+        const wave = document.getElementById("wave").value;
+
+        let now = actx.currentTime + 0.05;
+        for (let i = 0; i < melody_notes.length; i++) {
+          let idx = melody_notes[i];
+          let oct = melody_octave[i];
+          let freq = semitoneToFreq(idx);
+          if (oct === 2) freq *= 2;
+          const dur = beat * lenPct; // note duration in seconds
+          playTone(freq, now, dur, wave);
+          now += beat; // notes spaced by one beat
+        }
+      }
+
+      function stopSequence() {
+        if (!actx) return;
+        // stop oscillators (they will be garbage-collected after stop)
+        scheduled.forEach((o) => {
+          try {
+            o.stop();
+          } catch (e) {}
+        });
+        scheduled = [];
+      }
+
+      function playSingle(i) {
+        ensureAudio();
+        const wave = document.getElementById("wave").value;
+        let idx = melody_notes[i];
+        let oct = melody_octave[i];
+        let freq = semitoneToFreq(idx);
+        if (oct === 2) freq *= 2;
+        const dur =
+          (60 / +document.getElementById("bpm").value) *
+          (+document.getElementById("len").value / 100);
+        playTone(freq, actx.currentTime + 0.05, dur, wave);
+      }
+
+      // UI wiring
+      document.getElementById("play").addEventListener("click", () => {
+        playSequence();
+      });
+      document.getElementById("stop").addEventListener("click", () => {
+        stopSequence();
+      });
+      document.getElementById("bpm").addEventListener("input", (e) => {
+        document.getElementById("bpmLabel").textContent = e.target.value;
+      });
+      document.getElementById("len").addEventListener("input", (e) => {
+        document.getElementById("lenLabel").textContent = e.target.value;
+      });
+
+      buildTable();
+    </script>
+  </body>
+</html>
