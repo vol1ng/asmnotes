@@ -124,108 +124,128 @@
     </div>
 
     <script>
-      // --- данные из твоего ASM-кода ---
-      const NOTE_A = 0, NOTE_D = 5, NOTE_F = 8;
+  // --- данные из твоего ASM-кода с исправленными частотами ---
+  const NOTE_A = 0, NOTE_D = 5, NOTE_F = 8;
 
-      const melody_notes = [
-        NOTE_D, NOTE_F, NOTE_A, NOTE_D,
-        NOTE_F, NOTE_A, NOTE_D, NOTE_F,
-        NOTE_A, NOTE_D, NOTE_F, NOTE_A
-      ];
+  // melody notes и октавы из ASM
+  const melody_notes = [
+    NOTE_D, NOTE_F, NOTE_A, NOTE_D,
+    NOTE_F, NOTE_A, NOTE_D, NOTE_F,
+    NOTE_A, NOTE_D, NOTE_F, NOTE_A
+  ];
 
-      const melody_octave = [
-        1, 1, 1, 2,
-        1, 1, 2, 2,
-        1, 2, 2, 2
-      ];
+  const melody_octave = [
+    1, 1, 1, 2,
+    1, 1, 2, 2,
+    1, 2, 2, 2
+  ];
 
-      let actx = null;
-      let scheduled = [];
+  // Частоты для первой октавы (с учётом поправок ASM)
+  // D и F уже снижены под первую октаву
+  const frequencies = [
+    440,    // A
+    466.16, // A# (пример)
+    493.88, // B
+    523.25, // C
+    554.37, // C# (пример)
+    293.66, // D — исправлено под первую октаву
+    311.13, // D# (пример)
+    329.63, // E
+    349.23, // F — исправлено под первую октаву
+    369.99, // F#
+    392.00, // G
+    415.30  // G#
+  ];
 
-      function semitoneToFreq(index) {
-        return 440 * Math.pow(2, index / 12);
-      }
+  // Получение частоты ноты с учётом октавы
+  function getNoteFreq(noteIndex, octave) {
+    let freq = frequencies[noteIndex];  // первая октава
+    if (octave === 2) freq *= 2;        // вторая октава — как в ASM
+    return freq;
+  }
 
-      function noteLabel(idx) {
-        const names = ["A","A#","B","C","C#","D","D#","E","F","F#","G","G#"];
-        return names[idx % 12];
-      }
+  let actx = null;
+  let scheduled = [];
 
-      function buildTable() {
-        const tbody = document.querySelector("#melTable tbody");
-        tbody.innerHTML = "";
-        for (let i = 0; i < melody_notes.length; i++) {
-          const idx = melody_notes[i];
-          const oct = melody_octave[i];
-          let freq = semitoneToFreq(idx);
-          if (oct === 2) freq *= 2;
-          const tr = document.createElement("tr");
-          tr.innerHTML = `<td>${i+1}</td><td>${noteLabel(idx)}</td><td>${oct}</td><td>${freq.toFixed(2)}</td><td><button data-i='${i}'>Play note</button></td>`;
-          tbody.appendChild(tr);
-        }
+  function noteLabel(idx) {
+    const names = ["A","A#","B","C","C#","D","D#","E","F","F#","G","G#"];
+    return names[idx % 12];
+  }
 
-        tbody.querySelectorAll("button").forEach(btn => {
-          btn.addEventListener("click", () => playSingle(+btn.dataset.i));
-        });
-      }
+  function buildTable() {
+    const tbody = document.querySelector("#melTable tbody");
+    tbody.innerHTML = "";
+    for (let i = 0; i < melody_notes.length; i++) {
+      const idx = melody_notes[i];
+      const oct = melody_octave[i];
+      const freq = getNoteFreq(idx, oct);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${i+1}</td><td>${noteLabel(idx)}</td><td>${oct}</td><td>${freq.toFixed(2)}</td><td><button data-i='${i}'>Play note</button></td>`;
+      tbody.appendChild(tr);
+    }
 
-      function ensureAudio() {
-        if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      }
+    tbody.querySelectorAll("button").forEach(btn => {
+      btn.addEventListener("click", () => playSingle(+btn.dataset.i));
+    });
+  }
 
-      function playTone(freq, startTime, duration, wave="square") {
-        ensureAudio();
-        const o = actx.createOscillator();
-        const g = actx.createGain();
-        o.type = wave;
-        o.frequency.setValueAtTime(freq, startTime);
-        g.gain.setValueAtTime(0.0001, startTime);
-        g.gain.exponentialRampToValueAtTime(0.3, startTime + 0.005);
-        g.gain.setValueAtTime(0.3, startTime + duration*0.9);
-        g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-        o.connect(g).connect(actx.destination);
-        o.start(startTime);
-        o.stop(startTime + duration + 0.02);
-        scheduled.push(o);
-      }
+  function ensureAudio() {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  }
 
-      function playSequence() {
-        ensureAudio();
-        stopSequence();
-        const bpm = +document.getElementById("bpm").value;
-        const beat = 60/bpm;
-        const lenPct = +document.getElementById("len").value/100;
-        const wave = document.getElementById("wave").value;
-        let now = actx.currentTime + 0.05;
-        for (let i=0; i<melody_notes.length; i++){
-          let freq = semitoneToFreq(melody_notes[i]);
-          if (melody_octave[i]===2) freq *= 2;
-          const dur = beat*lenPct;
-          playTone(freq, now, dur, wave);
-          now += beat;
-        }
-      }
+  function playTone(freq, startTime, duration, wave="square") {
+    ensureAudio();
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = wave;
+    o.frequency.setValueAtTime(freq, startTime);
+    g.gain.setValueAtTime(0.0001, startTime);
+    g.gain.exponentialRampToValueAtTime(0.3, startTime + 0.005);
+    g.gain.setValueAtTime(0.3, startTime + duration*0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    o.connect(g).connect(actx.destination);
+    o.start(startTime);
+    o.stop(startTime + duration + 0.02);
+    scheduled.push(o);
+  }
 
-      function stopSequence() {
-        scheduled.forEach(o=>{ try{o.stop()}catch(e){} });
-        scheduled=[];
-      }
+  function playSequence() {
+    ensureAudio();
+    stopSequence();
+    const bpm = +document.getElementById("bpm").value;
+    const beat = 60 / bpm;
+    const lenPct = +document.getElementById("len").value / 100;
+    const wave = document.getElementById("wave").value;
+    let now = actx.currentTime + 0.05;
 
-      function playSingle(i) {
-        ensureAudio();
-        const wave = document.getElementById("wave").value;
-        let freq = semitoneToFreq(melody_notes[i]);
-        if (melody_octave[i]===2) freq *= 2;
-        const dur = (60/+document.getElementById("bpm").value)*(+document.getElementById("len").value/100);
-        playTone(freq, actx.currentTime + 0.05, dur, wave);
-      }
+    for (let i = 0; i < melody_notes.length; i++) {
+      const freq = getNoteFreq(melody_notes[i], melody_octave[i]);
+      const dur = beat * lenPct;
+      playTone(freq, now, dur, wave);
+      now += beat;
+    }
+  }
 
-      document.getElementById("play").addEventListener("click", playSequence);
-      document.getElementById("stop").addEventListener("click", stopSequence);
-      document.getElementById("bpm").addEventListener("input", e=>document.getElementById("bpmLabel").textContent=e.target.value);
-      document.getElementById("len").addEventListener("input", e=>document.getElementById("lenLabel").textContent=e.target.value);
+  function stopSequence() {
+    scheduled.forEach(o => { try { o.stop(); } catch(e) {} });
+    scheduled = [];
+  }
 
-      buildTable();
-    </script>
-  </body>
-</html>
+  function playSingle(i) {
+    ensureAudio();
+    const wave = document.getElementById("wave").value;
+    const freq = getNoteFreq(melody_notes[i], melody_octave[i]);
+    const dur = (60 / +document.getElementById("bpm").value) * (+document.getElementById("len").value / 100);
+    playTone(freq, actx.currentTime + 0.05, dur, wave);
+  }
+
+  // UI wiring
+  document.getElementById("play").addEventListener("click", playSequence);
+  document.getElementById("stop").addEventListener("click", stopSequence);
+  document.getElementById("bpm").addEventListener("input", e => document.getElementById("bpmLabel").textContent = e.target.value);
+  document.getElementById("len").addEventListener("input", e => document.getElementById("lenLabel").textContent = e.target.value);
+
+  buildTable();
+</script>
+
+
